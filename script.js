@@ -491,7 +491,7 @@ drawLabVIEW();
 const optMapData = {
   photon: {
     title: '광학 구조 & 연결 맵 (광자별 셋업)',
-    img: 'assets/setup-photon.jpg',
+    img: 'assets/setup-photon.png',
     nodes: [
       { id: 1, name: '375 nm 레이저', x: 28, y: 28, desc: 'PDL 800-D에서 구동되는 375 nm 펄스 레이저(900 ps) 광원입니다.', conn: 'AFG(2.5 kHz) → PDL 800-D → 레이저 → 거울(2)' },
       { id: 2, name: '거울', x: 35, y: 58, desc: '레이저 빔을 반사해 소자 지그 방향으로 정확히 보냅니다.', conn: '레이저(1) → 거울 → 소자(3)' },
@@ -503,7 +503,7 @@ const optMapData = {
   },
   wave: {
     title: '광학 구조 & 연결 맵 (파장별 셋업)',
-    img: 'assets/setup-wave.jpg',
+    img: 'assets/setup-wave.png',
     nodes: [
       { id: 1, name: '375 nm 레이저', x: 24, y: 26, desc: '광자별과 동일하게 375 nm 펄스 레이저를 사용합니다.', conn: 'AFG(2.5 kHz) → PDL 800-D → 레이저 → 거울(2)' },
       { id: 2, name: '거울', x: 30, y: 56, desc: '레이저 빛을 소자 방향으로 반사합니다.', conn: '레이저(1) → 거울 → 소자(3)' },
