@@ -404,3 +404,110 @@ canvas { width: 100%; height: 270px; display: block; cursor: crosshair; }
   .kface > .afgkeys:first-child { grid-column: 1 / -1; grid-template-columns: repeat(4, 1fr); }
   .sync-label { margin-left: 0; width: 100%; }
 }
+
+/* 좌: LabVIEW / 우: 광학 구조 뷰어 (간격 28px) */
+.split-lab-opt {
+  display: grid;
+  grid-template-columns: 1.08fr 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.labview .lv-plots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.opt-viewer {
+  background: #e6eaed;
+  border: 6px solid #8a98a4;
+}
+
+.opt-stage {
+  position: relative;
+  width: 100%;
+  background: #141c22;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 2px solid #2e3d49;
+}
+
+.opt-stage img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.opt-links {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.opt-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: #1c5f7d;
+  color: #fff;
+  font: 700 12px/1 system-ui, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+  transition: transform 0.15s, background 0.15s;
+}
+
+.opt-pin:hover,
+.opt-pin.active {
+  background: #e89224;
+  transform: translate(-50%, -50%) scale(1.2);
+  z-index: 3;
+}
+
+.opt-detail {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: #fff;
+  border-radius: 6px;
+  border-left: 4px solid #1c5f7d;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.opt-conn-list {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.opt-conn-chip {
+  font-size: 11px;
+  background: #d3dde4;
+  color: #18242d;
+  padding: 4px 8px;
+  border-radius: 99px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.opt-conn-chip.active {
+  background: #1c5f7d;
+  color: #fff;
+}
+
+@media (max-width: 960px) {
+  .split-lab-opt {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+}
+
