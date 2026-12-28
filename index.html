@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tr-PL Virtual Lab</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <small>OLED MATERIALS / TRAINING BENCH</small>
+      <h1>Tr-PL Virtual Lab</h1>
+    </div>
+    <div class="header-actions">
+      <button id="guideToggle" class="guide-btn on">가이드 모드 ON</button>
+      <button onclick="location.reload()">Reset</button>
+    </div>
+  </header>
+
+  <p class="subtitle">
+    실제 장비 전면 패널 기반 학습용 시뮬레이터 · 장비별 조작 순서를 따라가며 Tr-PL 측정을 익혀보세요.
+  </p>
+
+  <!-- 단계별 인터랙티브 가이드 바 -->
+  <section id="guideBar" class="guide-bar">
+    <div class="guide-head">
+      <span id="guideStepBadge">STEP 1 / 6</span>
+      <strong id="guideTitle">PMT 5V 구동 전원 켜기</strong>
+      <div class="guide-nav">
+        <button id="guidePrev" type="button">이전</button>
+        <button id="guideNext" type="button">다음</button>
+      </div>
+    </div>
+    <p id="guideDesc">아래 <b>PMT · DC POWER SUPPLY</b>의 <b>OUTPUT OFF</b> 버튼을 눌러 5 V 구동 전원을 먼저 공급하세요.</p>
+    <div class="guide-progress"><div id="guideProgressFill"></div></div>
+  </section>
+
+  <!-- 신호 흐름도 -->
+  <div class="panel flow">
+    <span>Function generator</span> →
+    <span>Pulsed laser</span> →
+    <span>Sample</span> →
+    <b id="optpath">LPF</b> →
+    <span>PMT</span> →
+    <b id="detpath">Oscilloscope</b>
+    <label class="sync-label"><input type="checkbox" id="sync" checked> Trigger 동기화</label>
+  </div>
+
+  <!-- 메인 장비 벤치 -->
+  <div class="bench">
+    <!-- 1. 오실로스코프 -->
+    <div class="device scope full-width">
+      <div class="brand">TEKTRONIX 스타일 · 4 SERIES MSO</div>
+      <div class="face">
+        <div class="screen">
+          <div class="screen-top">
+            <span id="status">STOP · CH1</span>
+            <span id="cursorReadout"></span>
+          </div>
+          <canvas id="plot"></canvas>
+          <div id="footer">CH1 · 1 μs/div</div>
+        </div>
+        <div class="keys">
+          <button id="run" class="on">Run / Stop</button>
+          <button id="single">Single / Seq</button>
+          <button id="cursorBtn" data-menu="Cursors">Cursors</button>
+          <button data-menu="Acquire">Fast Acq</button>
+          <button data-menu="Acquire">High Res</button>
+          <button id="clear">Clear</button>
+
+          <div class="group">TRIGGER</div>
+          <button data-menu="Trigger">Level</button>
+          <button data-menu="Trigger">Force</button>
+          <button data-menu="Trigger">Slope</button>
+          <button data-menu="Trigger">Mode</button>
+
+          <div class="group">VERTICAL</div>
+          <button data-menu="Vertical">Position</button>
+          <button data-menu="Vertical">Scale</button>
+          <button id="ch1Btn" class="on" data-menu="CH1">1</button>
+          <button id="ch2Btn" data-menu="CH2">2 (Trig)</button>
+          <button data-menu="CH3">3</button>
+          <button data-menu="CH4">4</button>
+
+          <div class="group">HORIZONTAL</div>
+          <button data-menu="Horizontal">Position</button>
+          <button data-menu="Horizontal">Scale</button>
+          <button data-menu="Horizontal">Zoom / Pan</button>
+          <button id="auto">Autoset</button>
+          <button id="csv">Save CSV</button>
+          <button id="stop">Stop</button>
+        </div>
+      </div>
+
+      <div class="ports">
+        <div style="color:#b6a000">1<div class="port"></div></div>
+        <div style="color:#1689ad">2<div class="port"></div></div>
+        <div style="color:#b33">3<div class="port"></div></div>
+        <div style="color:#659b32">4<div class="port"></div></div>
+      </div>
+
+      <div id="extraMenu" class="menu">화면 오른쪽 버튼을 눌러 메뉴를 선택하세요. <b>Cursors</b>를 켜고 화면을 클릭하면 시간 차이(Δt)를 측정할 수 있습니다.</div>
+
+      <div class="controls menu" id="scopeMenu">
+        <label>Horizontal (시간축)
+          <div class="knob"></div>
+          <select id="scale">
+            <option value="10">10 ns/div</option>
+            <option value="100">100 ns/div</option>
+            <option value="1000" selected>1 μs/div</option>
+            <option value="10000">10 μs/div</option>
+            <option value="100000">100 μs/div</option>
+          </select>
+        </label>
+        <label>Vertical (전압축)
+          <div class="knob"></div>
+          <select id="vertical">
+            <option value="0.2">200 mV/div</option>
+            <option value="0.1" selected>100 mV/div</option>
+            <option value="0.02">20 mV/div</option>
+          </select>
+        </label>
+        <label>Acquire / Average
+          <select id="avg">
+            <option>1</option>
+            <option>16</option>
+            <option selected>100</option>
+            <option>1000</option>
+          </select>
+        </label>
+        <label>Detection
+          <select id="mode">
+            <option value="analog">Analog (Oscilloscope)</option>
+            <option value="count">TCSPC (모의)</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <!-- 2. 하단 왼쪽 컬럼: PDL + Keithley + PMT 전원 -->
+    <div class="col">
+      <!-- PDL 800-D -->
+      <div class="device pdl">
+        <div class="brand"><span style="color:#31754b">◉ PicoQuant</span> PDL 800-D <small>Pulsed Diode Laser</small></div>
+        <div class="pdlface">
+          <section>
+            <div class="yellow">LASER</div>
+            <div class="ledrow">
+              <span id="stbyLed">● STBY</span>
+              <span id="pulseLed">● PULSED</span>
+              <span id="cwLed">● CW</span>
+            </div>
+            <button id="laser" class="keylock on">LASER ON</button>
+            <div class="socket"></div>
+            <small>LASER HEAD</small>
+          </section>
+          <section>
+            <div class="yellow">TRIGGER</div>
+            <label>LEVEL <span id="levelV">0.0 V</span>
+              <input id="level" type="range" min="-1" max="1" step="0.1" value="0">
+            </label>
+            <div class="knob" id="sourceKnob"></div>
+            <label>SOURCE
+              <select id="source">
+                <option>EXT</option>
+                <option>INT 1</option>
+                <option>INT 2</option>
+                <option>CW</option>
+              </select>
+            </label>
+            <div class="socket"></div>
+            <small>TRIGGER IN</small>
+          </section>
+          <section>
+            <div class="yellow">INTENSITY</div>
+            <div class="knob" id="intKnob"></div>
+            <label><span id="powerV">50%</span>
+              <input id="power" type="range" min="1" max="100" value="50">
+            </label>
+          </section>
+          <section>
+            <div class="yellow">REP. FREQUENCY</div>
+            <div class="knob" id="repKnob"></div>
+            <label>f₀ / x
+              <select id="rep">
+                <option>1</option>
+                <option>2</option>
+                <option>4</option>
+                <option>8</option>
+                <option>16</option>
+                <option>32</option>
+              </select>
+            </label>
+            <div class="socket gold"></div>
+            <small>SYNC OUT</small>
+          </section>
+        </div>
+        <small>EXT: 함수 발생기(AFG) 주파수 사용. 내부 주파수 및 CW 응답은 학습용 단순화.</small>
+      </div>
+
+      <!-- Keithley 2450 -->
+      <div class="device keith">
+        <div class="brand">
+          <span class="badge red">KEITHLEY</span>
+          <span class="badge blue">2450 SourceMeter®</span>
+        </div>
+        <div class="kface">
+          <div class="afgkeys">
+            <button data-k="HOME">HOME</button>
+            <button data-k="MENU">MENU</button>
+            <button data-k="QUICKSET">QUICKSET</button>
+            <button data-k="HELP">HELP</button>
+          </div>
+          <div class="kscreen">
+            <div class="ktop">Local defbuffer1 No Script CONT</div>
+            <div class="kcurrent" id="kcurrent">+008.157 nA</div>
+            <small>Measure Current · simulated</small>
+            <div id="gainV" class="kvoltage">-0.00000 V</div>
+            <small>Source Voltage</small>
+            <div id="kmenu" class="kmenu">HOME · Source V / Measure I</div>
+            <button id="kset">Source Voltage 설정</button>
+          </div>
+          <div class="afgkeys">
+            <div class="knob" id="kknob"></div>
+            <button data-k="ENTER">ENTER</button>
+            <button data-k="EXIT">EXIT</button>
+            <button data-k="FUNCTION">FUNCTION</button>
+            <button data-k="TRIGGER">TRIGGER</button>
+          </div>
+          <div class="afgkeys">
+            <button id="kout">OUTPUT OFF</button>
+            <div class="terminals">
+              <div>SENSE HI<div class="socket red"></div></div>
+              <div>FORCE HI<div class="socket red"></div></div>
+              <div>SENSE LO<div class="socket"></div></div>
+              <div>FORCE LO<div class="socket"></div></div>
+            </div>
+          </div>
+        </div>
+        <label class="mt-8">PMT Control voltage (모의) <output id="setV">0.80 V</output>
+          <input id="gain" type="range" min="50" max="110" value="80">
+        </label>
+        <div id="kedit" class="kedit" hidden>
+          <input id="kv" type="number" min="0.5" max="1.1" step="0.01" value="0.8">
+          <button id="kapply">Apply</button>
+        </div>
+        <small>사진의 8.157 nA는 참고 표시값이며 실제 전류 예측이 아닙니다. 출력 OFF일 때 0 V로 모의 표시.</small>
+      </div>
+
+      <!-- PMT 5V 전원 -->
+      <div class="device">
+        <div class="brand">PMT · DC POWER SUPPLY (가상)</div>
+        <div class="supply-row">
+          <div class="readout" id="supplyV">5.00 V · OFF</div>
+          <button id="supply">OUTPUT OFF</button>
+        </div>
+        <div class="menu" id="pmtState">PMT 구동 전원 꺼짐</div>
+        <small>5 V 고정값은 실험 필기 기반 가정이며 실제 전원 장비 모델은 미확인.</small>
+      </div>
+    </div>
+
+    <!-- 3. 하단 오른쪽 컬럼: AFG + Optical Bench + 진단/미션 -->
+    <div class="col">
+      <!-- AFG-2105 -->
+      <div class="device afg">
+        <div class="brand">GW Instek · AFG-2105 Arbitrary Function Generator</div>
+        <div class="afgface">
+          <div class="afglcd">
+            <div id="shape">▔▁▔▁ SQUARE</div>
+            <div class="lcdcell" data-f="FREQ">FREQ <strong id="freqV">2.5000 kHz</strong></div>
+            <div class="lcdpair">
+              <div class="lcdcell" data-f="AMPL">AMPL <strong id="ampV">2.500 Vpp</strong></div>
+              <div class="lcdcell" data-f="OFST">OFST <strong id="offsetV">1.25 V</strong></div>
+            </div>
+            <div id="fmenu">FREQ · kHz</div>
+            <div id="dutyV">DUTY 50%</div>
+          </div>
+          <div class="afgkeys">
+            <button data-f="FUNC">FUNC</button>
+            <button data-f="FREQ">FREQ</button>
+            <button data-f="AMPL">AMPL</button>
+            <button data-f="OFST">OFST</button>
+            <button data-f="DUTY">DUTY</button>
+            <button data-f="Point">Point</button>
+            <button data-f="Value">Value</button>
+          </div>
+          <div>
+            <div class="keypad">
+              <button data-digit="7">7</button><button data-digit="8">8</button><button data-digit="9">9</button>
+              <button data-digit="4">4</button><button data-digit="5">5</button><button data-digit="6">6</button>
+              <button data-digit="1">1</button><button data-digit="2">2</button><button data-digit="3">3</button>
+              <button data-digit="0">0</button><button data-digit=".">.</button><button data-digit="±">±</button>
+            </div>
+            <div class="row">
+              <button id="hz">Hz/Vpp</button>
+              <button id="khz">kHz/Vrms</button>
+              <button id="percent">%</button>
+            </div>
+          </div>
+          <div class="afgkeys">
+            <div class="knob" id="afgknob"></div>
+            <div class="row">
+              <button id="minus">◀</button>
+              <button id="plus">▶</button>
+            </div>
+            <button id="enter">Enter</button>
+            <button class="on" id="output">OUTPUT ON</button>
+            <button data-f="Count">Count</button>
+          </div>
+        </div>
+        <input id="entry" inputmode="decimal" placeholder="설정값 입력 (예: 10 입력 후 Enter)" class="entry-input">
+        <input id="freq" type="range" min="0.001" max="100" step="0.001" value="2.5">
+        <small>사진 기반 초기값(2.5 kHz, 2.5 Vpp, 1.25 V Offset). 숫자 입력 후 Enter 또는 단위 키를 누르세요.</small>
+      </div>
+
+      <!-- Optical Bench -->
+      <div class="device">
+        <div class="brand">OPTICAL BENCH · SAMPLE / FILTER</div>
+        <label>Sample
+          <select id="sample">
+            <option value="tadf">TADF (즉발 + 지연 형광)</option>
+            <option value="fluor">일반 형광 (빠른 감쇠)</option>
+            <option value="phosphor">인광 (느린 감쇠)</option>
+          </select>
+        </label>
+        <p class="mt-8"><label class="inline-label"><input id="mono" type="checkbox"> Monochromator 사용</label></p>
+        <label>Detection wavelength <span id="waveV">520 nm</span>
+          <input id="wave" type="range" min="400" max="700" step="5" value="520" disabled>
+        </label>
+        <small>LPF 모드에서는 파장 선택 비활성화</small>
+      </div>
+
+      <!-- 실험 진단 -->
+      <div class="panel">
+        <b>실험 진단</b>
+        <p id="diagnosis">Run을 눌러 측정하세요.</p>
+        <small>가상 수명: 즉발 형광 25 ns, 지연 형광 및 인광 8 μs. 실제 피팅값 아님.</small>
+      </div>
+
+      <!-- 실습 미션 -->
+      <div class="panel missions">
+        <b>실습 체크리스트</b>
+        <label><input type="checkbox"> 5 V 전원과 Keithley 출력을 각각 켜고 끄며 신호 비교</label>
+        <label><input type="checkbox"> 0.50 / 0.80 / 1.10 V에서 파형 크기와 화면 클리핑 비교</label>
+        <label><input type="checkbox"> 10 ns/div, 100 ns/div에서 즉발 형광 관찰</label>
+        <label><input type="checkbox"> 1 μs/div, 10 μs/div에서 지연 형광 관찰</label>
+        <label><input type="checkbox"> Cursors 기능으로 파형의 두 지점 Δt 측정</label>
+        <label><input type="checkbox"> CH2 (Trig) 버튼으로 AFG 구형파와 동기화 확인</label>
+        <label><input type="checkbox"> Average 1과 1000 노이즈 비교</label>
+        <label><input type="checkbox"> 주파수를 높여 발광 중첩(Pile-up) 확인</label>
+      </div>
+    </div>
+  </div>
+
+  <!-- 실제 장비 사진 비교 (확장자 수정됨) -->
+  <details class="ref panel">
+    <summary>실제 장비 사진 비교</summary>
+    <div class="ref-grid">
+      <img src="assets/lab-1.jpg" alt="Tektronix 4 Series MSO">
+      <img src="assets/lab-2.jpg" alt="PDL 800-D 및 Keithley 2450">
+      <img src="assets/lab-3.jpg" alt="AFG-2105 연결 사진">
+      <img src="assets/lab-4.webp" alt="작동 중인 AFG-2105">
+      <img src="assets/lab-5.webp" alt="PDL 및 Keithley 실제 작동 사진">
+    </div>
+  </details>
+</main>
+<script src="js/main.js"></script>
+</body>
+</html>
