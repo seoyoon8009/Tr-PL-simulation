@@ -80,6 +80,7 @@ function setSetupMode(m) {
   labels();
   updateGuide();
   draw();
+  renderOptViewer();
 }
 $('modePhoton').onclick = () => setSetupMode('photon');
 $('modeWave').onclick = () => setSetupMode('wave');
@@ -485,3 +486,79 @@ labels();
 updateGuide();
 draw();
 drawLabVIEW();
+
+/* ---------- 광학 구조 & 연결 맵 데이터 ---------- */
+const optMapData = {
+  photon: {
+    title: '광학 구조 & 연결 맵 (광자별 셋업)',
+    img: 'assets/setup-photon.jpg',
+    nodes: [
+      { id: 1, name: '375 nm 레이저', x: 28, y: 28, desc: 'PDL 800-D에서 구동되는 375 nm 펄스 레이저(900 ps) 광원입니다.', conn: 'AFG(2.5 kHz) → PDL 800-D → 레이저 → 거울(2)' },
+      { id: 2, name: '거울', x: 35, y: 58, desc: '레이저 빔을 반사해 소자 지그 방향으로 정확히 보냅니다.', conn: '레이저(1) → 거울 → 소자(3)' },
+      { id: 3, name: '소자 지그', x: 64, y: 36, desc: '측정할 OLED 소자입니다. 레이저가 지그 모서리에 잘 맞도록 정렬합니다.', conn: '거울(2) → 소자 → ND/LPF(4,5)' },
+      { id: 4, name: 'ND filter', x: 60, y: 56, desc: '빛의 세기를 줄여 단일 광자 수준으로 감지할 수 있게 합니다.', conn: '소자(3) → ND filter → LPF(5)' },
+      { id: 5, name: 'Long-pass filter', x: 64, y: 66, desc: '375 nm 레이저 반사광을 차단하고 소자의 PL만 통과시킵니다.', conn: 'ND filter(4) → LPF → PMT(6)' },
+      { id: 6, name: 'PMT 검출기', x: 74, y: 52, desc: '전원 5 V, Keithley gain 1.1 V로 구동해 광신호를 전기 신호로 바꿉니다.', conn: 'LPF(5) → PMT → 오실로스코프 CH1 / LabVIEW' }
+    ]
+  },
+  wave: {
+    title: '광학 구조 & 연결 맵 (파장별 셋업)',
+    img: 'assets/setup-wave.jpg',
+    nodes: [
+      { id: 1, name: '375 nm 레이저', x: 24, y: 26, desc: '광자별과 동일하게 375 nm 펄스 레이저를 사용합니다.', conn: 'AFG(2.5 kHz) → PDL 800-D → 레이저 → 거울(2)' },
+      { id: 2, name: '거울', x: 30, y: 56, desc: '레이저 빛을 소자 방향으로 반사합니다.', conn: '레이저(1) → 거울 → 소자(3)' },
+      { id: 3, name: '소자 지그', x: 60, y: 24, desc: '발광하는 OLED 소자입니다.', conn: '거울(2) → 소자 → Monochromator(4)' },
+      { id: 4, name: 'Monochromator', x: 68, y: 54, desc: '원하는 파장(460~600 nm, 5 nm 간격)의 빛만 선택적으로 통과시킵니다. (ND filter 제거)', conn: '소자(3) → Monochromator → LPF(5)' },
+      { id: 5, name: 'Long-pass filter', x: 60, y: 74, desc: '375 nm 레이저 빛을 차단합니다.', conn: 'Monochromator(4) → LPF → PMT(6)' },
+      { id: 6, name: 'PMT / PM100USB', x: 66, y: 86, desc: '정렬 시에는 PM100USB 파워미터로 최대 전류를 맞춘 뒤 PMT로 교체합니다.', conn: 'LPF(5) → PMT → 오실로스코프 CH1' }
+    ]
+  }
+};
+
+let activeOptId = 1;
+
+function renderOptViewer() {
+  const cfg = optMapData[setupMode];
+  $('optViewerTitle').textContent = cfg.title;
+  $('optStageImg').src = cfg.img;
+
+  const pinsEl = $('optPins');
+  const linksEl = $('optLinks');
+  const listEl = $('optConnList');
+  pinsEl.innerHTML = '';
+  linksEl.innerHTML = '';
+  listEl.innerHTML = '';
+
+  // 연결선(SVG polyline) 그리기
+  const pts = cfg.nodes.map(n => `${n.x},${n.y}`).join(' ');
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+  line.setAttribute('points', pts);
+  line.setAttribute('fill', 'none');
+  line.setAttribute('stroke', 'rgba(102, 230, 161, 0.85)');
+  line.setAttribute('stroke-width', '1.2');
+  line.setAttribute('stroke-dasharray', '2 1.5');
+  linksEl.appendChild(line);
+
+  cfg.nodes.forEach(n => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'opt-pin' + (n.id === activeOptId ? ' active' : '');
+    btn.style.left = n.x + '%';
+    btn.style.top = n.y + '%';
+    btn.textContent = n.id;
+    btn.onclick = () => { activeOptId = n.id; renderOptViewer(); };
+    pinsEl.appendChild(btn);
+
+    const chip = document.createElement('span');
+    chip.className = 'opt-conn-chip' + (n.id === activeOptId ? ' active' : '');
+    chip.textContent = `${n.id}. ${n.name}`;
+    chip.onclick = () => { activeOptId = n.id; renderOptViewer(); };
+    listEl.appendChild(chip);
+  });
+
+  const cur = cfg.nodes.find(n => n.id === activeOptId) || cfg.nodes[0];
+  $('optDetail').innerHTML = `<b>${cur.id}. ${cur.name}</b><br>${cur.desc}<br><small><b>연결 경로:</b> ${cur.conn}</small>`;
+}
+
+renderOptViewer();
+
