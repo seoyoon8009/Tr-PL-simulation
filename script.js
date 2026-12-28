@@ -1,55 +1,37 @@
 const $ = id => document.getElementById(id);
 
+let setupMode = 'photon'; // 'photon' | 'wave'
 let afgAmp = 2.5, afgOffset = 1.25, afgDuty = 50, afgShape = 'Square';
 let laser = true, output = true, kout = false, supply = false, active = false;
 let showCh1 = true, showCh2 = false;
-let cursorMode = false, cursors = []; // [{xNorm, t, v}]
+let cursorMode = false, cursors = [];
 let data = [];
+let lvHistData = [], lvPhdData = [];
 let field = 'FREQ';
 let guideEnabled = true, guideStep = 0;
 
-const cv = $('plot');
-const ctx = cv.getContext('2d');
+const cv = $('plot'), ctx = cv.getContext('2d');
+const lvHistCv = $('lvHist'), lvHistCtx = lvHistCv.getContext('2d');
+const lvPhdCv = $('lvPhd'), lvPhdCtx = lvPhdCv.getContext('2d');
 
-/* ---------- 단계별 가이드 데이터 ---------- */
-const guideSteps = [
-  {
-    title: 'PMT 5V 구동 전원 켜기',
-    desc: '먼저 <b>PMT · DC POWER SUPPLY</b>의 <b>OUTPUT OFF</b> 버튼을 눌러 검출기에 5 V 구동 전원을 공급하세요.',
-    target: 'supply',
-    check: () => supply
-  },
-  {
-    title: 'Keithley 제어 전압(Gain) 인가',
-    desc: '<b>Keithley 2450</b>의 <b>OUTPUT OFF</b> 버튼을 눌러 PMT 제어 전압(0.80 V)을 출력하세요.',
-    target: 'kout',
-    check: () => kout
-  },
-  {
-    title: 'AFG 함수 발생기 & 레이저 출력 확인',
-    desc: '<b>AFG-2105</b>의 <b>OUTPUT</b>과 <b>PDL 800-D</b>의 <b>LASER</b>가 모두 ON 상태인지 확인하세요.',
-    target: 'laser',
-    check: () => output && laser
-  },
-  {
-    title: '오실로스코프 Run으로 파형 획득',
-    desc: '오실로스코프 오른쪽 상단의 <b>Run / Stop</b> 버튼을 눌러 Tr-PL 감쇠 파형을 측정하세요.',
-    target: 'run',
-    check: () => active
-  },
-  {
-    title: '시간축(ns/μs)과 CH2 Trigger 확인',
-    desc: '<b>Horizontal</b>을 100 ns/div나 10 μs/div로 바꾸어 보고, <b>2 (Trig)</b> 버튼을 눌러 AFG 동기화 구형파를 확인해 보세요.',
-    target: 'ch2Btn',
-    check: () => showCh2
-  },
-  {
-    title: 'Cursors로 수명(Δt) 측정하기',
-    desc: '<b>Cursors</b> 버튼을 누른 뒤 오실로스코프 화면에서 두 지점을 클릭해 시간 차이(Δt)를 직접 재보세요!',
-    target: 'cursorBtn',
-    check: () => cursors.length === 2
+/* ---------- 단계별 가이드 ---------- */
+function getGuideSteps() {
+  if (setupMode === 'photon') {
+    return [
+      { title: 'PMT 5V 구동 전원 켜기', desc: '<b>PMT · DC POWER SUPPLY</b>의 <b>OUTPUT OFF</b> 버튼을 눌러 5 V 전원을 켜세요.', target: 'supply', check: () => supply },
+      { title: 'Keithley Gain 1.10 V 인가', desc: '<b>Keithley 2450</b>의 <b>OUTPUT OFF</b>를 눌러 제어 전압(1.10 V)을 출력하세요.', target: 'kout', check: () => kout },
+      { title: '필터 확인 (ND + Long-pass)', desc: '광자별 셋업에서는 <b>ND filter(OD 3)</b>와 <b>Long-pass filter(375 차단)</b>가 모두 켜져 있어야 합니다.', target: 'ndFilter', check: () => $('ndFilter').checked && $('lpfFilter').checked },
+      { title: '오실로스코프 Run으로 파형 획득', desc: '<b>Run / Stop</b> 버튼을 눌러 1,000회 평균된 PL 감쇠 파형을 확인하세요.', target: 'run', check: () => active },
+      { title: 'LabVIEW 광자 계수 측정', desc: '<b>PC_Main_PC.vi</b> 패널에서 <b>측정 시작 (PC)</b>을 눌러 히스토그램과 PHD 그래프를 확인하세요.', target: 'lvStart', check: () => lvHistData.length > 0 }
+    ];
   }
-];
+  return [
+    { title: 'ND 필터 제거 & Monochromator 켜기', desc: '파장별 셋업에서는 <b>ND filter를 끄고</b>, <b>Monochromator</b>를 켜세요.', target: 'mono', check: () => !$('ndFilter').checked && $('mono').checked },
+    { title: 'PM100USB Power Meter 정렬', desc: '<b>PM100USB 정렬 슬라이더</b>를 움직여 전류가 최대(90%+)가 되도록 맞추세요.', target: 'alignPos', check: () => alignEfficiency() >= 0.9 },
+    { title: 'PMT 5V 전원 & Keithley 1.10 V 켜기', desc: '정렬 후 PMT로 교체한 뒤 <b>5 V 전원</b>과 <b>Keithley OUTPUT</b>을 켜세요.', target: 'kout', check: () => supply && kout },
+    { title: '파장 선택 (460~600 nm, 5 nm 간격)', desc: 'Detection wavelength 슬라이더로 측정할 파장을 선택하고 <b>Run / Stop</b>을 누르세요.', target: 'wave', check: () => active }
+  ];
+}
 
 function updateGuide() {
   document.querySelectorAll('.guide-target').forEach(el => el.classList.remove('guide-target'));
@@ -58,43 +40,61 @@ function updateGuide() {
   $('guideToggle').textContent = guideEnabled ? '가이드 모드 ON' : '가이드 모드 OFF';
   if (!guideEnabled) return;
 
-  const s = guideSteps[guideStep];
-  $('guideStepBadge').textContent = `STEP ${guideStep + 1} / ${guideSteps.length}`;
+  const steps = getGuideSteps();
+  if (guideStep >= steps.length) guideStep = steps.length - 1;
+  const s = steps[guideStep];
+  $('guideStepBadge').textContent = `STEP ${guideStep + 1} / ${steps.length}`;
   $('guideTitle').textContent = s.title;
   $('guideDesc').innerHTML = s.desc;
-  $('guideProgressFill').style.width = `${((guideStep + 1) / guideSteps.length) * 100}%`;
+  $('guideProgressFill').style.width = `${((guideStep + 1) / steps.length) * 100}%`;
   const targetEl = $(s.target);
   if (targetEl) targetEl.classList.add('guide-target');
 }
 
 function advanceGuideIfDone() {
   if (!guideEnabled) return;
-  if (guideStep < guideSteps.length - 1 && guideSteps[guideStep].check()) {
+  const steps = getGuideSteps();
+  if (guideStep < steps.length - 1 && steps[guideStep].check()) {
     guideStep++;
     updateGuide();
   }
 }
 
-$('guideToggle').onclick = () => {
-  guideEnabled = !guideEnabled;
+/* ---------- 셋업 모드 전환 ---------- */
+function setSetupMode(m) {
+  setupMode = m;
+  guideStep = 0;
+  $('modePhoton').classList.toggle('on', m === 'photon');
+  $('modeWave').classList.toggle('on', m === 'wave');
+  if (m === 'photon') {
+    $('ndFilter').checked = true;
+    $('lpfFilter').checked = true;
+    $('mono').checked = false;
+    $('alignBox').hidden = true;
+  } else {
+    $('ndFilter').checked = false;
+    $('lpfFilter').checked = true;
+    $('mono').checked = true;
+    $('alignBox').hidden = false;
+  }
+  labels();
   updateGuide();
-};
-$('guidePrev').onclick = () => {
-  if (guideStep > 0) guideStep--;
-  updateGuide();
-};
-$('guideNext').onclick = () => {
-  if (guideStep < guideSteps.length - 1) guideStep++;
-  updateGuide();
-};
+  draw();
+}
+$('modePhoton').onclick = () => setSetupMode('photon');
+$('modeWave').onclick = () => setSetupMode('wave');
+
+function alignEfficiency() {
+  const pos = +$('alignPos').value;
+  return Math.exp(-Math.pow((pos - 62) / 18, 2)); // 62 부근에서 최대
+}
 
 /* ---------- 라벨 업데이트 ---------- */
 function labels() {
   $('supplyV').textContent = '5.00 V · ' + (supply ? 'ON' : 'OFF');
   $('pmtState').textContent = !supply
     ? 'PMT 구동 전원 꺼짐'
-    : !kout
-    ? '구동 전원 ON · 제어 전압 출력 OFF'
+    : !kout ? '구동 전원 ON · 제어 전압 출력 OFF'
     : 'PMT 검출 활성 · 제어 전압 ' + (+$('gain').value / 100).toFixed(2) + ' V';
 
   $('freqV').textContent = (+$('freq').value).toFixed(4) + ' kHz';
@@ -111,15 +111,26 @@ function labels() {
   $('waveV').textContent = $('wave').value + ' nm';
   $('wave').disabled = !$('mono').checked;
 
-  $('optpath').textContent = $('mono').checked ? 'Monochromator' : 'LPF';
-  $('detpath').textContent = $('mode').value === 'analog' ? 'Oscilloscope' : 'TCSPC';
+  const filters = [];
+  if ($('mono').checked) filters.push(`Monochromator (${$('wave').value} nm)`);
+  if ($('ndFilter').checked) filters.push('ND filter (OD 3)');
+  if ($('lpfFilter').checked) filters.push('Long-pass filter');
+  $('optpath').textContent = filters.length ? filters.join(' + ') : '필터 없음';
+  $('detpath').textContent = $('mode').value === 'analog' ? 'Oscilloscope (CH1/CH2)' : 'LabVIEW (PC_Main_PC.vi)';
+
+  // PM100USB 정렬 표시
+  const eff = alignEfficiency();
+  const ua = (eff * 1.85).toFixed(2);
+  $('alignReadout').textContent = `전류: ${ua} μA (${Math.round(eff * 100)}%)`;
+  $('alignBar').style.width = `${Math.round(eff * 100)}%`;
+  $('alignBar').style.background = eff >= 0.9 ? '#66e6a1' : '#f5d64d';
 
   $('ch1Btn').classList.toggle('on', showCh1);
   $('ch2Btn').classList.toggle('on', showCh2);
   $('cursorBtn').classList.toggle('on', cursorMode);
 }
 
-/* ---------- 파형 그리기 ---------- */
+/* ---------- 오실로스코프 파형 ---------- */
 function draw() {
   const w = cv.clientWidth, h = cv.clientHeight;
   cv.width = w * devicePixelRatio;
@@ -128,17 +139,10 @@ function draw() {
 
   const L = 38, R = w - 10, T = 10, B = h - 24;
   ctx.font = '10px monospace';
-
-  // 배경 그리드
   ctx.strokeStyle = '#34454e';
-  ctx.lineWidth = 1;
   for (let i = 0; i <= 10; i++) {
-    const x = L + (R - L) * i / 10;
-    const y = T + (B - T) * i / 10;
-    ctx.beginPath();
-    ctx.moveTo(x, T); ctx.lineTo(x, B);
-    ctx.moveTo(L, y); ctx.lineTo(R, y);
-    ctx.stroke();
+    const x = L + (R - L) * i / 10, y = T + (B - T) * i / 10;
+    ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, B); ctx.moveTo(L, y); ctx.lineTo(R, y); ctx.stroke();
   }
 
   const scale = +$('scale').value;
@@ -146,22 +150,21 @@ function draw() {
   const slow = $('sample').value === 'fluor' ? 25 : 8000;
   const frac = $('sample').value === 'tadf' ? 0.22 : 0;
   const fast = $('sample').value === 'phosphor' ? 8000 : 25;
-  const amp = Math.pow(10, (+$('gain').value - 80) / 35)
-    * (+$('power').value / 50)
-    * ($('mono').checked ? 0.35 * Math.exp(-Math.pow((+$('wave').value - ($('sample').value === 'phosphor' ? 570 : 520)) / 45, 2)) : 1);
+  const alignMul = setupMode === 'wave' ? alignEfficiency() : 1;
+  const ndMul = $('ndFilter').checked ? 0.55 : 1.35;
+  const amp = Math.pow(10, (+$('gain').value - 80) / 35) * (+$('power').value / 50) * alignMul * ndMul
+    * ($('mono').checked ? 0.45 * Math.exp(-Math.pow((+$('wave').value - ($('sample').value === 'phosphor' ? 570 : 520)) / 40, 2)) : 1);
   const count = $('mode').value === 'count';
   const avg = +$('avg').value;
   const vert = +$('vertical').value * 10;
 
-  // CH2 (Trigger 구형파)
   if (showCh2 && output && $('source').value === 'EXT') {
     ctx.strokeStyle = '#24b0d6';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (let i = 0; i < 400; i++) {
       const t = i / 399 * scale * 10;
-      const phase = t % period;
-      const high = phase < period * (afgDuty / 100);
+      const high = (t % period) < period * (afgDuty / 100);
       const x = L + i / 399 * (R - L);
       const y = high ? B - (B - T) * 0.28 : B - (B - T) * 0.08;
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
@@ -169,7 +172,6 @@ function draw() {
     ctx.stroke();
   }
 
-  // CH1 (PMT / TCSPC 신호)
   data = [];
   if (showCh1) {
     ctx.strokeStyle = count ? '#66e6a1' : '#f5d64d';
@@ -177,8 +179,7 @@ function draw() {
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     for (let i = 0; i < 400; i++) {
-      const t = i / 399 * scale * 10;
-      const phase = t % period;
+      const t = i / 399 * scale * 10, phase = t % period;
       let signal = laser && kout && supply && $('source').value !== 'CW'
         && ($('source').value !== 'EXT' || (output && afgAmp > 0 && afgOffset + afgAmp / 2 > +$('level').value))
         ? amp * ((1 - frac) * Math.exp(-phase / fast) / (1 - Math.exp(-period / fast))
@@ -188,333 +189,299 @@ function draw() {
       let v = Math.max(0, signal + (Math.random() - 0.5) * 0.18 / Math.sqrt(avg));
       if (!active) v = 0;
 
-      const x = L + i / 399 * (R - L);
-      const y = B - Math.min(1, v / vert) * (B - T);
+      const x = L + i / 399 * (R - L), y = B - Math.min(1, v / vert) * (B - T);
       data.push([t, v]);
-
-      if (count) {
-        if (i % 7 === 0) ctx.fillRect(x, y, Math.max(1, (R - L) / 60 - 1), B - y);
-      } else {
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
+      if (count) { if (i % 7 === 0) ctx.fillRect(x, y, Math.max(1, (R - L) / 60 - 1), B - y); }
+      else { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
     }
     if (!count) ctx.stroke();
   }
 
-  // 커서 표시
   if (cursorMode && cursors.length) {
-    ctx.strokeStyle = '#ff6b93';
-    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = '#ff6b93'; ctx.setLineDash([4, 3]);
     cursors.forEach((c, idx) => {
       const cx = L + c.xNorm * (R - L);
-      ctx.beginPath();
-      ctx.moveTo(cx, T);
-      ctx.lineTo(cx, B);
-      ctx.stroke();
-      ctx.fillStyle = '#ff6b93';
-      ctx.fillText(`C${idx + 1}`, cx + 3, T + 12);
+      ctx.beginPath(); ctx.moveTo(cx, T); ctx.lineTo(cx, B); ctx.stroke();
+      ctx.fillStyle = '#ff6b93'; ctx.fillText(`C${idx + 1}`, cx + 3, T + 12);
     });
     ctx.setLineDash([]);
   }
 
-  // 시간축 라벨
   ctx.fillStyle = '#b6c6cc';
   for (let i = 0; i <= 10; i += 2) {
-    const label = scale >= 1000 ? (i * scale / 1000) + 'us' : (i * scale) + 'ns';
-    ctx.fillText(label, L + (R - L) * i / 10 - 10, h - 7);
+    ctx.fillText(scale >= 1000 ? (i * scale / 1000) + 'us' : i * scale + 'ns', L + (R - L) * i / 10 - 10, h - 7);
   }
 
-  $('footer').textContent = (count ? 'Relative counts' : 'CH1 · voltage')
-    + (showCh2 ? ' + CH2 · Trigger' : '')
-    + ' | ' + $('scale').selectedOptions[0].text;
-  $('status').textContent = active ? 'ACQUIRED · ' + (count ? 'TCSPC' : 'CH1') : 'STOP · READY';
+  $('footer').textContent = (count ? 'Photon Counting' : 'CH1 · voltage') + (showCh2 ? ' + CH2 · Trigger' : '') + ' | ' + $('scale').selectedOptions[0].text;
+  $('status').textContent = active ? 'ACQUIRED · ' + (count ? 'PC' : 'CH1') : 'STOP · READY';
 
-  // 진단 메시지
   if (active) {
     const a = [];
     if (!supply) a.push('PMT 5 V 구동 전원이 꺼져 있습니다.');
     if (!kout) a.push('Keithley 제어 전압 출력이 꺼져 있습니다.');
-    if (!laser || ($('source').value === 'EXT' && !output)) a.push('레이저 또는 함수 발생기 출력이 꺼져 있습니다.');
-    if (!$('sync').checked) a.push('Trigger 동기화가 필요합니다.');
-    if (period < 5 * slow) a.push('펄스 간격이 짧아 발광 중첩 가능성이 있습니다.');
-    if (scale * 10 < 3 * slow) a.push('시간축이 짧아 느린 감쇠가 잘리지 않는지 확인하세요.');
-    if (supply && kout && amp > vert) a.push('신호 포화 가능성: Gain 또는 Vertical 설정을 확인하세요.');
-    if (amp < 0.08) a.push('신호가 약합니다. 파장 또는 Gain을 확인하세요.');
+    if (!$('lpfFilter').checked) a.push('Long-pass filter가 빠져 375 nm 레이저 빛이 PMT에 들어올 위험이 있습니다.');
+    if (setupMode === 'wave' && $('ndFilter').checked) a.push('파장별 셋업에서는 ND filter를 제거하세요.');
+    if (setupMode === 'wave' && alignEfficiency() < 0.8) a.push('PM100USB 정렬 전류가 낮습니다.');
+    if (amp > vert) a.push('신호 포화 가능성: Gain 또는 Vertical 설정을 확인하세요.');
     $('diagnosis').textContent = a.join(' ') || '모의 측정 조건이 양호합니다.';
   }
 }
 
-/* ---------- 커서 클릭 이벤트 ---------- */
+/* ---------- LabVIEW (PC_Main_PC.vi) 시뮬레이션 ---------- */
+function runLabVIEW() {
+  const frames = Math.max(10, +$('lvFrames').value || 240);
+  const batches = Math.max(10, +$('lvBatches').value || 125);
+  const thresh = Math.max(0, +$('lvThresh').value || 10);
+  const dead = Math.max(0, +$('lvDead').value || 5);
+  const gainMul = supply && kout && laser ? (+$('gain').value / 110) * (+$('power').value / 50) : 0.05;
+  const scaleFactor = (frames * batches) / (240 * 125);
+  const deadAtten = 1 / (1 + dead * 0.015);
+  const threshPass = Math.exp(-Math.pow(Math.max(0, thresh - 18) / 42, 2));
+
+  // 히스토그램 (-10000 ~ 40000 ns)
+  lvHistData = [];
+  let total = 0;
+  const slow = $('sample').value === 'fluor' ? 1200 : 8000;
+  for (let i = 0; i < 100; i++) {
+    const t = -10000 + i * 500;
+    const base = t < 0 ? 0.12 : 0.12 + 8.5 * Math.exp(-t / slow) * gainMul * threshPass * deadAtten;
+    const counts = Math.max(0.1, base * (0.85 + Math.random() * 0.3) * Math.sqrt(scaleFactor));
+    lvHistData.push([t, counts]);
+    total += counts * 12;
+  }
+  total = Math.round(total);
+
+  // PHD (0 ~ 140 mV)
+  lvPhdData = [];
+  for (let mv = 0; mv <= 140; mv += 2) {
+    const noisePeak = 0.45 * Math.exp(-Math.pow((mv - 6) / 4.5, 2));
+    const singlePhoton = 0.9 * Math.exp(-Math.pow((mv - 52) / 22, 2)) * gainMul;
+    const y = (noisePeak + singlePhoton) * (0.9 + Math.random() * 0.2);
+    lvPhdData.push([mv, y]);
+  }
+
+  $('lvCounts').textContent = Math.round(total / Math.max(1, batches));
+  $('lvTotal').textContent = total.toLocaleString();
+  $('lvBatchNum').textContent = batches;
+  $('lvPerFrame').textContent = (total / frames).toFixed(2);
+
+  drawLabVIEW();
+  advanceGuideIfDone();
+}
+
+function drawLabVIEW() {
+  const thresh = +$('lvThresh').value || 10;
+
+  // 1) 히스토그램 (로그 Y축 0.1 ~ 10)
+  const hw = lvHistCv.clientWidth, hh = lvHistCv.clientHeight;
+  if (hw > 0) {
+    lvHistCv.width = hw * devicePixelRatio; lvHistCv.height = hh * devicePixelRatio;
+    lvHistCtx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    const L = 34, R = hw - 8, T = 10, B = hh - 22;
+    lvHistCtx.strokeStyle = '#243a2c'; lvHistCtx.font = '10px monospace';
+    for (let i = 0; i <= 5; i++) {
+      const x = L + (R - L) * i / 5;
+      lvHistCtx.beginPath(); lvHistCtx.moveTo(x, T); lvHistCtx.lineTo(x, B); lvHistCtx.stroke();
+      lvHistCtx.fillStyle = '#9cc0a8';
+      lvHistCtx.fillText((-10000 + i * 10000).toString(), x - 14, hh - 6);
+    }
+    [0.1, 1, 10].forEach(val => {
+      const norm = (Math.log10(val) - Math.log10(0.1)) / (Math.log10(10) - Math.log10(0.1));
+      const y = B - norm * (B - T);
+      lvHistCtx.beginPath(); lvHistCtx.moveTo(L, y); lvHistCtx.lineTo(R, y); lvHistCtx.stroke();
+      lvHistCtx.fillStyle = '#9cc0a8'; lvHistCtx.fillText(val.toString(), 4, y + 3);
+    });
+    if (lvHistData.length) {
+      lvHistCtx.strokeStyle = '#66e6a1'; lvHistCtx.lineWidth = 1.6;
+      lvHistCtx.beginPath();
+      lvHistData.forEach(([t, c], i) => {
+        const x = L + ((t + 10000) / 50000) * (R - L);
+        const norm = Math.min(1, Math.max(0, (Math.log10(Math.max(0.1, c)) + 1) / 2));
+        const y = B - norm * (B - T);
+        if (i === 0) lvHistCtx.moveTo(x, y); else lvHistCtx.lineTo(x, y);
+      });
+      lvHistCtx.stroke();
+    }
+  }
+
+  // 2) PHD (0 ~ 140 mV)
+  const pw = lvPhdCv.clientWidth, ph = lvPhdCv.clientHeight;
+  if (pw > 0) {
+    lvPhdCv.width = pw * devicePixelRatio; lvPhdCv.height = ph * devicePixelRatio;
+    lvPhdCtx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    const L = 34, R = pw - 8, T = 10, B = ph - 22;
+    lvPhdCtx.strokeStyle = '#243a2c'; lvPhdCtx.font = '10px monospace';
+    for (let mv = 0; mv <= 140; mv += 20) {
+      const x = L + (mv / 140) * (R - L);
+      lvPhdCtx.beginPath(); lvPhdCtx.moveTo(x, T); lvPhdCtx.lineTo(x, B); lvPhdCtx.stroke();
+      lvPhdCtx.fillStyle = '#9cc0a8'; lvPhdCtx.fillText(mv.toString(), x - 6, ph - 6);
+    }
+    if (lvPhdData.length) {
+      lvPhdCtx.strokeStyle = '#68d0ff'; lvPhdCtx.lineWidth = 1.6;
+      lvPhdCtx.beginPath();
+      lvPhdData.forEach(([mv, yVal], i) => {
+        const x = L + (mv / 140) * (R - L);
+        const y = B - Math.min(1, yVal / 1.1) * (B - T);
+        if (i === 0) lvPhdCtx.moveTo(x, y); else lvPhdCtx.lineTo(x, y);
+      });
+      lvPhdCtx.stroke();
+    }
+    // Threshold 선
+    const tx = L + (Math.min(140, Math.max(0, thresh)) / 140) * (R - L);
+    lvPhdCtx.strokeStyle = '#ff6b7b'; lvPhdCtx.setLineDash([4, 3]);
+    lvPhdCtx.beginPath(); lvPhdCtx.moveTo(tx, T); lvPhdCtx.lineTo(tx, B); lvPhdCtx.stroke();
+    lvPhdCtx.setLineDash([]);
+    lvPhdCtx.fillStyle = '#ff6b7b'; lvPhdCtx.fillText(`${thresh} mV`, tx + 3, T + 12);
+  }
+}
+
+$('lvStart').onclick = runLabVIEW;
+$('lvStop').onclick = () => { $('lvBatchNum').textContent = 'STOP'; };
+$('lvSavePC').onclick = () => {
+  if (!lvHistData.length) return alert('먼저 [측정 시작 (PC)]을 누르세요.');
+  const sample = ($('lvSample').value || 'test').replace(/\s+/g, '_');
+  const url = URL.createObjectURL(new Blob(['time_ns,counts\n' + lvHistData.map(x => x.join(',')).join('\n')], { type: 'text/csv' }));
+  const a = document.createElement('a'); a.href = url; a.download = `${sample}_PC.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('lvSavePHD').onclick = () => {
+  if (!lvPhdData.length) return alert('먼저 [측정 시작 (PC)]을 누르세요.');
+  const sample = ($('lvSample').value || 'test').replace(/\s+/g, '_');
+  const url = URL.createObjectURL(new Blob(['pulse_height_mV,counts\n' + lvPhdData.map(x => x.join(',')).join('\n')], { type: 'text/csv' }));
+  const a = document.createElement('a'); a.href = url; a.download = `${sample}_PHD.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('lvThresh').addEventListener('input', drawLabVIEW);
+
+/* ---------- 커서 & 기본 조작 이벤트 ---------- */
 cv.addEventListener('click', e => {
   if (!cursorMode || !data.length) return;
   const rect = cv.getBoundingClientRect();
   const L = 38, R = rect.width - 10;
   const xNorm = Math.min(1, Math.max(0, (e.clientX - rect.left - L) / (R - L)));
-  const idx = Math.round(xNorm * (data.length - 1));
-  const [t, v] = data[idx];
-
+  const [t, v] = data[Math.round(xNorm * (data.length - 1))];
   if (cursors.length >= 2) cursors = [];
   cursors.push({ xNorm, t, v });
-
-  if (cursors.length === 1) {
-    $('cursorReadout').textContent = `C1: ${t >= 1000 ? (t / 1000).toFixed(2) + ' μs' : t.toFixed(0) + ' ns'}`;
-  } else {
-    const dt = Math.abs(cursors[1].t - cursors[0].t);
-    const dv = Math.abs(cursors[1].v - cursors[0].v);
+  if (cursors.length === 1) $('cursorReadout').textContent = `C1: ${t >= 1000 ? (t / 1000).toFixed(2) + ' μs' : t.toFixed(0) + ' ns'}`;
+  else {
+    const dt = Math.abs(cursors[1].t - cursors[0].t), dv = Math.abs(cursors[1].v - cursors[0].v);
     $('cursorReadout').textContent = `Δt = ${dt >= 1000 ? (dt / 1000).toFixed(2) + ' μs' : dt.toFixed(0) + ' ns'} | ΔV = ${dv.toFixed(3)} V`;
-    advanceGuideIfDone();
   }
   draw();
 });
 
-/* ---------- 기본 컨트롤 이벤트 ---------- */
 document.querySelectorAll('input, select').forEach(el => {
   el.addEventListener('input', () => {
     labels();
     if (active || showCh2) draw();
+    advanceGuideIfDone();
   });
 });
 
-$('run').onclick = () => {
-  active = !active;
-  draw();
-  advanceGuideIfDone();
-};
-$('stop').onclick = () => {
-  active = false;
-  $('status').textContent = 'STOP · HOLD';
-};
-$('single').onclick = () => {
-  active = true;
-  draw();
-  active = false;
-  $('status').textContent = 'SINGLE · HOLD';
-};
-$('clear').onclick = () => {
-  active = false;
-  cursors = [];
-  $('cursorReadout').textContent = '';
-  draw();
-};
-$('auto').onclick = () => {
-  $('scale').value = '1000';
-  $('vertical').value = '0.2';
-  if (active) draw();
-};
+$('guideToggle').onclick = () => { guideEnabled = !guideEnabled; updateGuide(); };
+$('guidePrev').onclick = () => { if (guideStep > 0) guideStep--; updateGuide(); };
+$('guideNext').onclick = () => { const steps = getGuideSteps(); if (guideStep < steps.length - 1) guideStep++; updateGuide(); };
 
-$('supply').onclick = () => {
-  supply = !supply;
-  $('supply').textContent = 'OUTPUT ' + (supply ? 'ON' : 'OFF');
-  $('supply').classList.toggle('on', supply);
-  labels();
-  if (active) draw();
-  advanceGuideIfDone();
-};
-$('kout').onclick = () => {
-  kout = !kout;
-  $('kout').textContent = 'OUTPUT ' + (kout ? 'ON' : 'OFF');
-  $('kout').classList.toggle('on', kout);
-  labels();
-  if (active) draw();
-  advanceGuideIfDone();
-};
-$('laser').onclick = () => {
-  laser = !laser;
-  $('laser').textContent = 'LASER ' + (laser ? 'ON' : 'OFF');
-  $('laser').classList.toggle('on', laser);
-  labels();
-  if (active) draw();
-  advanceGuideIfDone();
-};
-$('output').onclick = () => {
-  output = !output;
-  $('output').textContent = 'OUTPUT ' + (output ? 'ON' : 'OFF');
-  $('output').classList.toggle('on', output);
-  labels();
-  if (active || showCh2) draw();
-  advanceGuideIfDone();
-};
+$('run').onclick = () => { active = !active; draw(); advanceGuideIfDone(); };
+$('stop').onclick = () => { active = false; $('status').textContent = 'STOP · HOLD'; };
+$('single').onclick = () => { active = true; draw(); active = false; $('status').textContent = 'SINGLE · HOLD'; };
+$('clear').onclick = () => { active = false; cursors = []; $('cursorReadout').textContent = ''; draw(); };
+$('auto').onclick = () => { $('scale').value = '1000'; $('vertical').value = '0.2'; if (active) draw(); };
 
-$('ch1Btn').onclick = () => {
-  showCh1 = !showCh1;
-  labels();
-  draw();
-};
-$('ch2Btn').onclick = () => {
-  showCh2 = !showCh2;
-  labels();
-  draw();
-  advanceGuideIfDone();
-};
-$('cursorBtn').onclick = () => {
-  cursorMode = !cursorMode;
-  if (!cursorMode) {
-    cursors = [];
-    $('cursorReadout').textContent = '';
-  }
-  labels();
-  draw();
-};
+$('supply').onclick = () => { supply = !supply; $('supply').textContent = 'OUTPUT ' + (supply ? 'ON' : 'OFF'); $('supply').classList.toggle('on', supply); labels(); if (active) draw(); advanceGuideIfDone(); };
+$('kout').onclick = () => { kout = !kout; $('kout').textContent = 'OUTPUT ' + (kout ? 'ON' : 'OFF'); $('kout').classList.toggle('on', kout); labels(); if (active) draw(); advanceGuideIfDone(); };
+$('laser').onclick = () => { laser = !laser; $('laser').textContent = 'LASER ' + (laser ? 'ON' : 'OFF'); $('laser').classList.toggle('on', laser); labels(); if (active) draw(); advanceGuideIfDone(); };
+$('output').onclick = () => { output = !output; $('output').textContent = 'OUTPUT ' + (output ? 'ON' : 'OFF'); $('output').classList.toggle('on', output); labels(); if (active || showCh2) draw(); advanceGuideIfDone(); };
+
+$('ch1Btn').onclick = () => { showCh1 = !showCh1; labels(); draw(); };
+$('ch2Btn').onclick = () => { showCh2 = !showCh2; labels(); draw(); };
+$('cursorBtn').onclick = () => { cursorMode = !cursorMode; if (!cursorMode) { cursors = []; $('cursorReadout').textContent = ''; } labels(); draw(); };
 
 $('csv').onclick = () => {
-  if (!data.length || !data.some(x => x[1] > 0)) {
-    alert('먼저 Run으로 파형을 측정하세요.');
-    return;
-  }
-  const url = URL.createObjectURL(
-    new Blob(['time_ns,relative_signal\n' + data.map(x => x.join(',')).join('\n')], { type: 'text/csv' })
-  );
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'trpl_simulated.csv';
-  a.click();
+  if (!data.length || !data.some(x => x[1] > 0)) return alert('먼저 Run으로 파형을 측정하세요.');
+  const url = URL.createObjectURL(new Blob(['time_ns,relative_signal\n' + data.map(x => x.join(',')).join('\n')], { type: 'text/csv' }));
+  const a = document.createElement('a'); a.href = url; a.download = 'trpl_simulated.csv'; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-/* ---------- 오실로스코프 메뉴 ---------- */
-const menu = $('extraMenu');
 document.querySelectorAll('[data-menu]').forEach(b => {
   b.addEventListener('click', () => {
     const n = b.dataset.menu;
     const fields = {
       Horizontal: '시간축 Scale은 아래 설정에서 변경합니다.',
       Vertical: '전압축 Scale은 아래 설정에서 변경합니다.',
-      Acquire: 'Average 횟수는 아래에서 선택합니다. 횟수가 높을수록 노이즈가 줄어듭니다.',
+      Acquire: 'Average 횟수는 아래에서 선택합니다 (PPT 기준 1,000회).',
       Trigger: 'Trigger 동기화 체크박스와 PDL Trigger Level을 조절하세요.',
       Cursors: cursorMode ? '커서 ON: 화면에서 두 지점을 클릭해 Δt, ΔV를 측정하세요.' : '커서 OFF',
-      CH1: 'CH1 · PMT 검출 신호 (' + (showCh1 ? '표시 중' : '숨김') + ')',
-      CH2: 'CH2 · AFG Trigger 참조 구형파 (' + (showCh2 ? '표시 중' : '숨김') + ')',
-      CH3: 'CH3 · 미연결',
-      CH4: 'CH4 · 미연결'
+      CH1: 'CH1 · PMT 신호', CH2: 'CH2 · Trigger 참조 구형파', CH3: '미연결', CH4: '미연결'
     };
-    menu.textContent = `${n} | ${fields[n] || ''}`;
+    $('extraMenu').textContent = `${n} | ${fields[n] || ''}`;
   });
 });
 
-/* ---------- AFG 조작 ---------- */
+/* ---------- AFG / 노브 / Keithley ---------- */
 function afgRefresh() {
   $('ampV').textContent = afgAmp.toFixed(3) + ' Vpp';
   $('offsetV').textContent = afgOffset.toFixed(2) + ' V';
   $('dutyV').textContent = 'DUTY ' + afgDuty + '%';
   $('shape').textContent = afgShape === 'Square' ? '▔▁▔▁ SQUARE' : '∿ ' + afgShape.toUpperCase();
-  labels();
-  if (active || showCh2) draw();
+  labels(); if (active || showCh2) draw();
 }
-
 document.querySelectorAll('[data-f]').forEach(b => {
   b.onclick = () => {
-    field = b.dataset.f;
-    $('entry').value = '';
-    if (field === 'FUNC') {
-      afgShape = afgShape === 'Square' ? 'Sine' : afgShape === 'Sine' ? 'Triangle' : 'Square';
-      afgRefresh();
-    }
-    $('fmenu').textContent = ['FREQ', 'AMPL', 'OFST', 'DUTY'].includes(field)
-      ? `${field} · 값 입력 후 Enter`
-      : field === 'FUNC' ? 'FUNC · 파형 전환' : '이 메뉴는 모의 미구현';
+    field = b.dataset.f; $('entry').value = '';
+    if (field === 'FUNC') { afgShape = afgShape === 'Square' ? 'Sine' : afgShape === 'Sine' ? 'Triangle' : 'Square'; afgRefresh(); }
+    $('fmenu').textContent = ['FREQ', 'AMPL', 'OFST', 'DUTY'].includes(field) ? `${field} · 값 입력 후 Enter` : field === 'FUNC' ? 'FUNC · 파형 전환' : '모의 미구현';
   };
 });
-
 document.querySelectorAll('[data-digit]').forEach(b => {
-  b.onclick = () => {
-    const e = $('entry');
-    if (b.dataset.digit === '±') e.value = e.value.startsWith('-') ? e.value.slice(1) : '-' + e.value;
-    else e.value += b.dataset.digit;
-  };
+  b.onclick = () => { const e = $('entry'); if (b.dataset.digit === '±') e.value = e.value.startsWith('-') ? e.value.slice(1) : '-' + e.value; else e.value += b.dataset.digit; };
 });
-
 function commit(unit) {
-  const e = $('entry');
-  if (!e.value.trim()) return;
-  let v = Number(e.value);
-  if (field === 'FREQ' && unit === 'Hz') v /= 1000;
-  if (!Number.isFinite(v)) return;
+  const e = $('entry'); if (!e.value.trim()) return;
+  let v = Number(e.value); if (field === 'FREQ' && unit === 'Hz') v /= 1000; if (!Number.isFinite(v)) return;
   if (field === 'FREQ' && v >= 0.001 && v <= 100) $('freq').value = v;
   else if (field === 'AMPL' && v >= 0 && v <= 5) afgAmp = v;
   else if (field === 'OFST' && Math.abs(v) <= 5) afgOffset = v;
   else if (field === 'DUTY' && v >= 1 && v <= 99) afgDuty = v;
-  else {
-    $('fmenu').textContent = '학습 범위 초과 또는 미구현 메뉴';
-    return;
-  }
-  e.value = '';
-  $('fmenu').textContent = `${field} · SET`;
-  afgRefresh();
+  else { $('fmenu').textContent = '범위 초과 또는 미구현'; return; }
+  e.value = ''; $('fmenu').textContent = `${field} · SET`; afgRefresh();
 }
-
 $('enter').onclick = () => commit();
 $('hz').onclick = () => commit('Hz');
 $('khz').onclick = () => { if (field === 'FREQ') commit(); else $('fmenu').textContent = 'Vrms 변환 미구현'; };
 $('percent').onclick = () => { if (field === 'DUTY') commit(); };
-
 function nudge(d) {
-  $('entry').value = field === 'FREQ'
-    ? Math.max(0.001, +$('freq').value + d * 0.1).toFixed(3)
-    : field === 'AMPL' ? (afgAmp + d * 0.1).toFixed(2)
-    : field === 'OFST' ? (afgOffset + d * 0.1).toFixed(2)
-    : afgDuty + d;
+  $('entry').value = field === 'FREQ' ? Math.max(0.001, +$('freq').value + d * 0.1).toFixed(3) : field === 'AMPL' ? (afgAmp + d * 0.1).toFixed(2) : field === 'OFST' ? (afgOffset + d * 0.1).toFixed(2) : afgDuty + d;
   commit();
 }
-$('plus').onclick = () => nudge(1);
-$('minus').onclick = () => nudge(-1);
-$('afgknob').onclick = () => nudge(1);
+$('plus').onclick = () => nudge(1); $('minus').onclick = () => nudge(-1); $('afgknob').onclick = () => nudge(1);
 
-/* ---------- 노브 & Keithley 설정 ---------- */
-$('sourceKnob').onclick = () => {
-  $('source').selectedIndex = ($('source').selectedIndex + 1) % 4;
-  $('source').dispatchEvent(new Event('input'));
-};
-$('repKnob').onclick = () => {
-  $('rep').selectedIndex = ($('rep').selectedIndex + 1) % 6;
-  $('rep').dispatchEvent(new Event('input'));
-};
-$('intKnob').onclick = () => {
-  $('power').value = +$('power').value >= 100 ? 1 : +$('power').value + 5;
-  $('power').dispatchEvent(new Event('input'));
-};
+$('sourceKnob').onclick = () => { $('source').selectedIndex = ($('source').selectedIndex + 1) % 4; $('source').dispatchEvent(new Event('input')); };
+$('repKnob').onclick = () => { $('rep').selectedIndex = ($('rep').selectedIndex + 1) % 6; $('rep').dispatchEvent(new Event('input')); };
+$('intKnob').onclick = () => { $('power').value = +$('power').value >= 100 ? 1 : +$('power').value + 5; $('power').dispatchEvent(new Event('input')); };
 
-function editK() {
-  $('kedit').hidden = false;
-  $('kv').value = +$('gain').value / 100;
-  $('kv').focus();
-}
+function editK() { $('kedit').hidden = false; $('kv').value = +$('gain').value / 100; $('kv').focus(); }
 function applyK() {
   const v = +$('kv').value;
-  if (v < 0.5 || v > 1.1 || !Number.isFinite(v)) {
-    $('kmenu').textContent = '학습 범위 0.50–1.10 V';
-    return;
-  }
-  $('gain').value = Math.round(v * 100);
-  $('gain').dispatchEvent(new Event('input'));
-  $('kedit').hidden = true;
-  $('kmenu').textContent = 'Source Voltage · SET';
+  if (v < 0.5 || v > 1.1 || !Number.isFinite(v)) { $('kmenu').textContent = '학습 범위 0.50–1.10 V'; return; }
+  $('gain').value = Math.round(v * 100); $('gain').dispatchEvent(new Event('input'));
+  $('kedit').hidden = true; $('kmenu').textContent = 'Source Voltage · SET';
 }
-$('kset').onclick = editK;
-$('kapply').onclick = applyK;
-$('kknob').onclick = () => {
-  $('gain').value = +$('gain').value >= 110 ? 50 : +$('gain').value + 1;
-  $('gain').dispatchEvent(new Event('input'));
-};
+$('kset').onclick = editK; $('kapply').onclick = applyK;
+$('kknob').onclick = () => { $('gain').value = +$('gain').value >= 110 ? 50 : +$('gain').value + 1; $('gain').dispatchEvent(new Event('input')); };
 document.querySelectorAll('[data-k]').forEach(b => {
   b.onclick = () => {
     const n = b.dataset.k;
-    $('kmenu').textContent = ({
-      HOME: 'HOME · Source V / Measure I',
-      MENU: 'MENU · Source Voltage 설정',
-      QUICKSET: 'QUICKSET · Source V / Measure I',
-      FUNCTION: 'FUNCTION · Source Voltage / Measure Current (고정)',
-      HELP: '5 V 구동 전원과 제어 전압은 독립입니다.',
-      TRIGGER: 'TRIGGER · 연속 측정 표시 (모의)',
-      EXIT: 'HOME · Source V / Measure I',
-      ENTER: 'Source Voltage · SET'
-    })[n];
+    $('kmenu').textContent = ({ HOME: 'HOME · Source V / Measure I', MENU: 'MENU · Source Voltage 설정', QUICKSET: 'QUICKSET · Source V / Measure I', FUNCTION: 'FUNCTION · 고정 모의 모드', HELP: '5 V 전원과 제어 전압은 독립입니다.', TRIGGER: 'TRIGGER · 연속 측정 표시', EXIT: 'HOME · Source V / Measure I', ENTER: 'Source Voltage · SET' })[n];
     if (n === 'MENU' || n === 'QUICKSET') editK();
     if (n === 'EXIT') $('kedit').hidden = true;
     if (n === 'ENTER' && !$('kedit').hidden) applyK();
   };
 });
 
-window.addEventListener('resize', () => { if (active || showCh2) draw(); });
+window.addEventListener('resize', () => { if (active || showCh2) draw(); drawLabVIEW(); });
 labels();
 updateGuide();
 draw();
+drawLabVIEW();
