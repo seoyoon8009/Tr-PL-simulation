@@ -20,8 +20,14 @@
   </header>
 
   <p class="subtitle">
-    실제 장비 전면 패널 기반 학습용 시뮬레이터 · 장비별 조작 순서를 따라가며 Tr-PL 측정을 익혀보세요.
+    실제 장비 전면 패널 & LabVIEW(PC_Main_PC.vi) 기반 학습용 시뮬레이터 · 광자별 / 파장별 셋업을 전환하며 실습해 보세요.
   </p>
+
+  <!-- 셋업 모드 전환 -->
+  <div class="mode-switch">
+    <button id="modePhoton" class="mode-btn on" type="button">광자별 (Photon) Tr-PL</button>
+    <button id="modeWave" class="mode-btn" type="button">파장별 (Wavelength) Tr-PL</button>
+  </div>
 
   <!-- 단계별 인터랙티브 가이드 바 -->
   <section id="guideBar" class="guide-bar">
@@ -33,18 +39,18 @@
         <button id="guideNext" type="button">다음</button>
       </div>
     </div>
-    <p id="guideDesc">아래 <b>PMT · DC POWER SUPPLY</b>의 <b>OUTPUT OFF</b> 버튼을 눌러 5 V 구동 전원을 먼저 공급하세요.</p>
+    <p id="guideDesc"></p>
     <div class="guide-progress"><div id="guideProgressFill"></div></div>
   </section>
 
   <!-- 신호 흐름도 -->
   <div class="panel flow">
-    <span>Function generator</span> →
-    <span>Pulsed laser</span> →
-    <span>Sample</span> →
-    <b id="optpath">LPF</b> →
-    <span>PMT</span> →
-    <b id="detpath">Oscilloscope</b>
+    <span>Function gen. (2.5 kHz)</span> →
+    <span>PDL 800-D (375 nm)</span> →
+    <span>거울 → 소자</span> →
+    <b id="optpath">ND filter (OD 3) + Long-pass filter</b> →
+    <b id="pmtLabel">PMT (5 V, 1.1 V)</b> →
+    <b id="detpath">Oscilloscope (CH1 / CH2)</b>
     <label class="sync-label"><input type="checkbox" id="sync" checked> Trigger 동기화</label>
   </div>
 
@@ -52,7 +58,7 @@
   <div class="bench">
     <!-- 1. 오실로스코프 -->
     <div class="device scope full-width">
-      <div class="brand">TEKTRONIX 스타일 · 4 SERIES MSO</div>
+      <div class="brand">TEKTRONIX 스타일 · 4 SERIES MSO <small>(50 Ω · 1 GHz · 1,000회 평균 기준)</small></div>
       <div class="face">
         <div class="screen">
           <div class="screen-top">
@@ -126,24 +132,82 @@
           <select id="avg">
             <option>1</option>
             <option>16</option>
-            <option selected>100</option>
-            <option>1000</option>
+            <option>100</option>
+            <option selected>1000</option>
           </select>
         </label>
         <label>Detection
           <select id="mode">
             <option value="analog">Analog (Oscilloscope)</option>
-            <option value="count">TCSPC (모의)</option>
+            <option value="count">Photon Counting (LabVIEW)</option>
           </select>
         </label>
       </div>
     </div>
 
-    <!-- 2. 하단 왼쪽 컬럼: PDL + Keithley + PMT 전원 -->
+    <!-- 2. LabVIEW PC_Main_PC.vi 패널 (광자 계수) -->
+    <div class="device labview full-width" id="labviewPanel">
+      <div class="brand">
+        <span>PC_Main_PC.vi Front Panel</span>
+        <span class="lv-badge">LabVIEW Photon Counting</span>
+        <span class="lv-visa">VISA: <b>TCPIP0::INSTA</b> (미인식 시 NI MAX 확인)</span>
+      </div>
+      <div class="lv-grid">
+        <!-- 좌측 컨트롤 -->
+        <div class="lv-controls">
+          <div class="lv-row2">
+            <label>Sample <input id="lvSample" type="text" value="test"></label>
+            <label>Frames <input id="lvFrames" type="number" value="240" min="10" max="2000"></label>
+          </div>
+          <div class="lv-row2">
+            <label>Batches <span class="lv-hint">(신호 작으면 1250)</span>
+              <input id="lvBatches" type="number" value="125" min="10" max="5000" step="25">
+            </label>
+            <label>Width <input id="lvWidth" type="number" value="3" min="1" max="20"></label>
+          </div>
+          <div class="lv-row2">
+            <label>Threshold (mV) <span class="lv-hint">(노이즈 컷)</span>
+              <input id="lvThresh" type="number" value="10" min="0" max="140">
+            </label>
+            <label>Dead time (pts) <input id="lvDead" type="number" value="5" min="0" max="50"></label>
+          </div>
+          <label>메모 (레이저 세기, 필터, 스코프 설정)
+            <input id="lvMemo" type="text" value="103 intensity 600 mV trigger 375 laser OD 3">
+          </label>
+          <div class="lv-actions">
+            <button id="lvStart" class="on" type="button">측정 시작 (PC)</button>
+            <button id="lvStop" class="lv-stop" type="button">정지 (권장)</button>
+            <button id="lvSavePC" type="button">PC.csv 저장</button>
+            <button id="lvSavePHD" type="button">PHD.csv 저장</button>
+          </div>
+          <div class="lv-stats">
+            <div>Counts<b id="lvCounts">0</b></div>
+            <div>총 광자<b id="lvTotal">0</b></div>
+            <div>배치 #<b id="lvBatchNum">0</b></div>
+            <div>광자/프레임<b id="lvPerFrame">0.00</b></div>
+          </div>
+        </div>
+
+        <!-- 우측 그래프 2개 -->
+        <div class="lv-plots">
+          <div class="lv-plot-box">
+            <div class="lv-plot-title">히스토그램 (광자 수 log · 시간 ns, 트리거 기준)</div>
+            <canvas id="lvHist"></canvas>
+          </div>
+          <div class="lv-plot-box">
+            <div class="lv-plot-title">PHD (광자수 · 펄스 높이 mV / 빨간선: Threshold)</div>
+            <canvas id="lvPhd"></canvas>
+          </div>
+        </div>
+      </div>
+      <small class="lv-foot">※ 실행 중지 시 창 X 버튼 대신 반드시 <b>정지</b> 버튼을 누르세요. (랩뷰 오류 시 Ctrl+U 캡처 확인)</small>
+    </div>
+
+    <!-- 3. 하단 왼쪽 컬럼: PDL + Keithley + PMT 전원 -->
     <div class="col">
       <!-- PDL 800-D -->
       <div class="device pdl">
-        <div class="brand"><span style="color:#31754b">◉ PicoQuant</span> PDL 800-D <small>Pulsed Diode Laser</small></div>
+        <div class="brand"><span style="color:#31754b">◉ PicoQuant</span> PDL 800-D <small>375 nm · 900 ps</small></div>
         <div class="pdlface">
           <section>
             <div class="yellow">LASER</div>
@@ -197,7 +261,7 @@
             <small>SYNC OUT</small>
           </section>
         </div>
-        <small>EXT: 함수 발생기(AFG) 주파수 사용. 내부 주파수 및 CW 응답은 학습용 단순화.</small>
+        <small>EXT: 함수 발생기(AFG) 2.5 kHz 사각파 사용 (펄스 간격 400 μs).</small>
       </div>
 
       <!-- Keithley 2450 -->
@@ -239,14 +303,13 @@
             </div>
           </div>
         </div>
-        <label class="mt-8">PMT Control voltage (모의) <output id="setV">0.80 V</output>
-          <input id="gain" type="range" min="50" max="110" value="80">
+        <label class="mt-8">PMT Control voltage (PPT 기준 고정값 1.10 V) <output id="setV">1.10 V</output>
+          <input id="gain" type="range" min="50" max="110" value="110">
         </label>
         <div id="kedit" class="kedit" hidden>
-          <input id="kv" type="number" min="0.5" max="1.1" step="0.01" value="0.8">
+          <input id="kv" type="number" min="0.5" max="1.1" step="0.01" value="1.1">
           <button id="kapply">Apply</button>
         </div>
-        <small>사진의 8.157 nA는 참고 표시값이며 실제 전류 예측이 아닙니다. 출력 OFF일 때 0 V로 모의 표시.</small>
       </div>
 
       <!-- PMT 5V 전원 -->
@@ -257,11 +320,10 @@
           <button id="supply">OUTPUT OFF</button>
         </div>
         <div class="menu" id="pmtState">PMT 구동 전원 꺼짐</div>
-        <small>5 V 고정값은 실험 필기 기반 가정이며 실제 전원 장비 모델은 미확인.</small>
       </div>
     </div>
 
-    <!-- 3. 하단 오른쪽 컬럼: AFG + Optical Bench + 진단/미션 -->
+    <!-- 4. 하단 오른쪽 컬럼: AFG + Optical Bench + PM100USB 정렬 + 진단/미션 -->
     <div class="col">
       <!-- AFG-2105 -->
       <div class="device afg">
@@ -310,14 +372,13 @@
             <button data-f="Count">Count</button>
           </div>
         </div>
-        <input id="entry" inputmode="decimal" placeholder="설정값 입력 (예: 10 입력 후 Enter)" class="entry-input">
+        <input id="entry" inputmode="decimal" placeholder="설정값 입력 (예: 2.5 입력 후 Enter)" class="entry-input">
         <input id="freq" type="range" min="0.001" max="100" step="0.001" value="2.5">
-        <small>사진 기반 초기값(2.5 kHz, 2.5 Vpp, 1.25 V Offset). 숫자 입력 후 Enter 또는 단위 키를 누르세요.</small>
       </div>
 
-      <!-- Optical Bench -->
+      <!-- Optical Bench + 필터 + 파장별 정렬 -->
       <div class="device">
-        <div class="brand">OPTICAL BENCH · SAMPLE / FILTER</div>
+        <div class="brand">OPTICAL BENCH · FILTER / MONOCHROMATOR</div>
         <label>Sample
           <select id="sample">
             <option value="tadf">TADF (즉발 + 지연 형광)</option>
@@ -325,11 +386,27 @@
             <option value="phosphor">인광 (느린 감쇠)</option>
           </select>
         </label>
-        <p class="mt-8"><label class="inline-label"><input id="mono" type="checkbox"> Monochromator 사용</label></p>
-        <label>Detection wavelength <span id="waveV">520 nm</span>
-          <input id="wave" type="range" min="400" max="700" step="5" value="520" disabled>
+        <div class="opt-grid mt-8">
+          <label class="inline-label"><input id="ndFilter" type="checkbox" checked> ND filter (OD 3)</label>
+          <label class="inline-label"><input id="lpfFilter" type="checkbox" checked> Long-pass filter (375 차단)</label>
+          <label class="inline-label"><input id="mono" type="checkbox"> Monochromator 사용</label>
+        </div>
+        <label class="mt-8">Detection wavelength (460~600 nm, 5 nm 간격) <span id="waveV">520 nm</span>
+          <input id="wave" type="range" min="460" max="600" step="5" value="520" disabled>
         </label>
-        <small>LPF 모드에서는 파장 선택 비활성화</small>
+
+        <!-- 파장별 PM100USB 정렬 미니 실습 -->
+        <div id="alignBox" class="align-box" hidden>
+          <div class="align-head">
+            <b>PM100USB Power Meter 정렬</b>
+            <span id="alignReadout">전류: 0.42 μA</span>
+          </div>
+          <label>지그 / 거울 정렬 미세 조절 (최대값 찾기)
+            <input id="alignPos" type="range" min="0" max="100" value="20">
+          </label>
+          <div class="align-meter"><div id="alignBar"></div></div>
+          <small id="alignMsg">파장별 셋업에서는 PMT 자리에 Power meter를 두고 전류가 최대(90%+)가 되도록 맞춘 뒤 PMT로 교체하세요.</small>
+        </div>
       </div>
 
       <!-- 실험 진단 -->
@@ -339,17 +416,15 @@
         <small>가상 수명: 즉발 형광 25 ns, 지연 형광 및 인광 8 μs. 실제 피팅값 아님.</small>
       </div>
 
-      <!-- 실습 미션 -->
+      <!-- 실습 체크리스트 -->
       <div class="panel missions">
         <b>실습 체크리스트</b>
-        <label><input type="checkbox"> 5 V 전원과 Keithley 출력을 각각 켜고 끄며 신호 비교</label>
-        <label><input type="checkbox"> 0.50 / 0.80 / 1.10 V에서 파형 크기와 화면 클리핑 비교</label>
-        <label><input type="checkbox"> 10 ns/div, 100 ns/div에서 즉발 형광 관찰</label>
-        <label><input type="checkbox"> 1 μs/div, 10 μs/div에서 지연 형광 관찰</label>
-        <label><input type="checkbox"> Cursors 기능으로 파형의 두 지점 Δt 측정</label>
-        <label><input type="checkbox"> CH2 (Trig) 버튼으로 AFG 구형파와 동기화 확인</label>
-        <label><input type="checkbox"> Average 1과 1000 노이즈 비교</label>
-        <label><input type="checkbox"> 주파수를 높여 발광 중첩(Pile-up) 확인</label>
+        <label><input type="checkbox"> 광자별: ND filter + Long-pass filter 결합 상태 확인</label>
+        <label><input type="checkbox"> 파장별: ND filter 제거 후 Monochromator & PM100USB 정렬</label>
+        <label><input type="checkbox"> PMT 5 V 전원 & Keithley gain 1.10 V 출력 확인</label>
+        <label><input type="checkbox"> LabVIEW: Threshold 10 mV 이하 노이즈 제거 확인</label>
+        <label><input type="checkbox"> LabVIEW: Batches 125 vs 1250 광자 수 변화 비교</label>
+        <label><input type="checkbox"> Cursors로 오실로스코프 Δt 수명 측정</label>
       </div>
     </div>
   </div>
