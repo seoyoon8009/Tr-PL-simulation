@@ -145,15 +145,15 @@
       </div>
     </div>
 
-    <!-- 2. LabVIEW PC_Main_PC.vi 패널 (광자 계수) -->
-    <div class="device labview full-width" id="labviewPanel">
-      <div class="brand">
-        <span>PC_Main_PC.vi Front Panel</span>
-        <span class="lv-badge">LabVIEW Photon Counting</span>
-        <span class="lv-visa">VISA: <b>TCPIP0::INSTA</b> (미인식 시 NI MAX 확인)</span>
-      </div>
-      <div class="lv-grid">
-        <!-- 좌측 컨트롤 -->
+        <!-- 2. 좌측: LabVIEW PC_Main_PC.vi / 우측: 광학 구조 & 연결 뷰어 -->
+    <div class="split-lab-opt full-width">
+      <!-- 왼쪽: LabVIEW 패널 -->
+      <div class="device labview" id="labviewPanel">
+        <div class="brand">
+          <span>PC_Main_PC.vi Front Panel</span>
+          <span class="lv-badge">LabVIEW Photon Counting</span>
+          <span class="lv-visa">VISA: <b>TCPIP0::INSTA</b></span>
+        </div>
         <div class="lv-controls">
           <div class="lv-row2">
             <label>Sample <input id="lvSample" type="text" value="test"></label>
@@ -187,21 +187,36 @@
             <div>광자/프레임<b id="lvPerFrame">0.00</b></div>
           </div>
         </div>
-
-        <!-- 우측 그래프 2개 -->
-        <div class="lv-plots">
+        <div class="lv-plots mt-8">
           <div class="lv-plot-box">
-            <div class="lv-plot-title">히스토그램 (광자 수 log · 시간 ns, 트리거 기준)</div>
+            <div class="lv-plot-title">히스토그램 (광자 수 log · 시간 ns)</div>
             <canvas id="lvHist"></canvas>
           </div>
           <div class="lv-plot-box">
-            <div class="lv-plot-title">PHD (광자수 · 펄스 높이 mV / 빨간선: Threshold)</div>
+            <div class="lv-plot-title">PHD (광자수 · 펄스 높이 mV)</div>
             <canvas id="lvPhd"></canvas>
           </div>
         </div>
+        <small class="lv-foot">※ 실행 중지 시 X 버튼 대신 <b>정지</b> 버튼을 누르세요.</small>
       </div>
-      <small class="lv-foot">※ 실행 중지 시 창 X 버튼 대신 반드시 <b>정지</b> 버튼을 누르세요. (랩뷰 오류 시 Ctrl+U 캡처 확인)</small>
+
+      <!-- 오른쪽: 광학 구조 & 연결 뷰어 -->
+      <div class="device opt-viewer" id="optViewerPanel">
+        <div class="brand">
+          <span id="optViewerTitle">광학 구조 & 연결 맵 (광자별 셋업)</span>
+        </div>
+        <div class="opt-stage">
+          <img id="optStageImg" src="assets/setup-photon.jpg" alt="광학 셋업 실제 사진">
+          <svg id="optLinks" class="opt-links" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+          <div id="optPins"></div>
+        </div>
+        <div id="optDetail" class="opt-detail">
+          <b>부품 번호(핀)를 클릭</b>하면 역할과 앞/뒤 연결 관계를 보여줍니다.
+        </div>
+        <div id="optConnList" class="opt-conn-list"></div>
+      </div>
     </div>
+
 
     <!-- 3. 하단 왼쪽 컬럼: PDL + Keithley + PMT 전원 -->
     <div class="col">
